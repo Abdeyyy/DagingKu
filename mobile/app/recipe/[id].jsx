@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { API_URL } from "../../constants/api";
 import { MealAPI } from "../../services/mealAPI";
+import { CommunityRecipeAPI } from "../../services/communityRecipeAPI";
 import LoadingSpinner from "../../components/LoadingSpinner";
 import { Image } from "expo-image";
 
@@ -41,6 +42,15 @@ const RecipeDetailScreen = () => {
     const loadRecipeDetail = async () => {
       setLoading(true);
       try {
+        const idStr = String(recipeId || "");
+        const isCommunityId = idStr.startsWith("community-") || idStr.startsWith("local-");
+
+        if (isCommunityId) {
+          const communityRecipe = await CommunityRecipeAPI.getRecipeById(idStr);
+          setRecipe(communityRecipe);
+          return;
+        }
+
         const mealData = await MealAPI.getMealById(recipeId);
         if (mealData) {
           const transformedRecipe = MealAPI.transformMealData(mealData);
@@ -51,6 +61,9 @@ const RecipeDetailScreen = () => {
           };
 
           setRecipe(recipeWithVideo);
+        } else {
+          const communityFallback = await CommunityRecipeAPI.getRecipeById(idStr);
+          setRecipe(communityFallback);
         }
       } catch (error) {
         console.error("Error loading recipe detail:", error);
@@ -64,9 +77,25 @@ const RecipeDetailScreen = () => {
   }, [recipeId]);
 
   const getYouTubeEmbedUrl = (url) => {
-    // example url: https://www.youtube.com/watch?v=mTvlmY4vCug
-    const videoId = url.split("v=")[1];
-    return `https://www.youtube.com/embed/${videoId}`;
+    if (!url) return "";
+    try {
+      if (url.includes("youtube.com/embed/")) return url;
+      if (url.includes("youtu.be/")) {
+        const videoId = url.split("youtu.be/")[1].split(/[?&/]/)[0];
+        return `https://www.youtube.com/embed/${videoId}`;
+      }
+      if (url.includes("youtube.com/shorts/")) {
+        const videoId = url.split("youtube.com/shorts/")[1].split(/[?&/]/)[0];
+        return `https://www.youtube.com/embed/${videoId}`;
+      }
+      if (url.includes("v=")) {
+        const videoId = url.split("v=")[1].split("&")[0];
+        return `https://www.youtube.com/embed/${videoId}`;
+      }
+    } catch {
+      // Fallback to raw URL
+    }
+    return url;
   };
 
   const handleToggleSave = async () => {
@@ -110,6 +139,41 @@ const RecipeDetailScreen = () => {
   };
 
   if (loading) return <LoadingSpinner message="Loading recipe details..." />;
+
+  if (!recipe) {
+    return (
+      <View
+        style={[
+          recipeDetailStyles.container,
+          { justifyContent: "center", alignItems: "center", padding: 24 },
+        ]}
+      >
+        <Ionicons name="restaurant-outline" size={64} color={COLORS.textLight} />
+        <Text
+          style={{
+            fontSize: 18,
+            fontWeight: "700",
+            color: COLORS.text,
+            marginTop: 12,
+            marginBottom: 16,
+          }}
+        >
+          Resep tidak ditemukan
+        </Text>
+        <TouchableOpacity
+          style={{
+            backgroundColor: COLORS.primary,
+            paddingHorizontal: 20,
+            paddingVertical: 12,
+            borderRadius: 12,
+          }}
+          onPress={() => router.back()}
+        >
+          <Text style={{ color: COLORS.white, fontWeight: "700" }}>Kembali</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={recipeDetailStyles.container}>
@@ -159,6 +223,12 @@ const RecipeDetailScreen = () => {
               <Text style={recipeDetailStyles.categoryText}>{recipe.category}</Text>
             </View>
             <Text style={recipeDetailStyles.recipeTitle}>{recipe.title}</Text>
+            {recipe.authorName && (
+              <View style={recipeDetailStyles.locationRow}>
+                <Ionicons name="person" size={15} color={COLORS.white} />
+                <Text style={recipeDetailStyles.locationText}>Oleh: {recipe.authorName}</Text>
+              </View>
+            )}
             {recipe.area && (
               <View style={recipeDetailStyles.locationRow}>
                 <Ionicons name="location" size={16} color={COLORS.white} />
